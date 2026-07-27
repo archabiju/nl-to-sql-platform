@@ -13,7 +13,11 @@ import {
 } from './api/client'
 import ResultsChart from './components/ResultsChart'
 import AgentChat from './components/AgentChat'
+import Login from './components/Login'
+import UserManagement from './components/UserManagement'
 import { AgentChatResponse, agentResultToQueryResponse } from './api/agent'
+import { useAuth } from './context/AuthContext'
+import { ROLE_LABELS } from './api/auth'
 
 type Mode = 'agent' | 'query'
 
@@ -28,6 +32,7 @@ const EXAMPLE_QUESTIONS = [
 const STAGE_ORDER = ['starting', 'understanding', 'retrieving_context', 'generating_sql', 'validating', 'executing', 'building_chart', 'done']
 
 export default function App() {
+  const { user, permissions, loading: authLoading, logout } = useAuth()
   const [question, setQuestion] = useState('')
   const [loading, setLoading] = useState(false)
   const [stage, setStage] = useState('')
@@ -39,7 +44,19 @@ export default function App() {
   const [health, setHealth] = useState<string>('checking...')
   const [mode, setMode] = useState<Mode>('query')
 
-  useEffect(() => { loadDashboard() }, [])
+  useEffect(() => {
+    if (user) loadDashboard()
+  }, [user])
+
+  if (authLoading) {
+    return <div className="login-page"><div className="pulse-ring" /></div>
+  }
+
+  if (!user) {
+    return <Login />
+  }
+
+  const canQuery = permissions?.can_query ?? false
 
   async function loadDashboard() {
     try {
@@ -124,6 +141,15 @@ export default function App() {
         </nav>
 
         <div className="sidebar-footer">
+          <div className="user-profile">
+            <div className="user-avatar">{user.full_name.charAt(0)}</div>
+            <div>
+              <strong>{user.full_name}</strong>
+              <span>{user.department_name || 'All Departments'}</span>
+              <span className={`role-tag ${user.role}`}>{ROLE_LABELS[user.role]}</span>
+            </div>
+          </div>
+          <button className="logout-btn" onClick={logout}>Sign Out</button>
           <div className={`status-pill ${isOnline ? 'online' : 'offline'}`}>
             <span className="status-dot" />
             {health}
@@ -156,11 +182,16 @@ export default function App() {
         </header>
 
         {mode === 'agent' ? (
-          <section className="card agent-card">
-            <AgentChat onResult={handleAgentResult} />
-          </section>
+          canQuery ? (
+            <section className="card agent-card">
+              <AgentChat onResult={handleAgentResult} />
+            </section>
+          ) : (
+            <section className="card"><p className="muted center">View-only access — you cannot run the AI agent.</p></section>
+          )
         ) : (
           <div className="dashboard-grid">
+            {canQuery ? (
             <section className="card query-card">
               <div className="card-head">
                 <h3>Ask a question</h3>
@@ -219,6 +250,15 @@ export default function App() {
                 </div>
               </div>
             </section>
+            ) : (
+            <section className="card query-card view-only-notice">
+              <div className="empty-hero">
+                <div className="empty-icon">👁️</div>
+                <h3>View Only Access</h3>
+                <p>You can view query history and results below, but cannot run new queries.</p>
+              </div>
+            </section>
+            )}
 
             <section className="card results-card">
               {error && <div className="alert alert-error">{error}</div>}
@@ -297,6 +337,8 @@ export default function App() {
             )}
           </section>
         )}
+
+        <UserManagement />
 
         <section className="card history-card">
           <div className="card-head">

@@ -171,8 +171,13 @@ func (s *QueryService) executeQuery(ctx context.Context, req models.QueryRequest
 	return resp, logID, nil
 }
 
-func (s *QueryService) ListHistory(ctx context.Context, limit int) ([]models.QueryLog, error) {
-	return s.repo.ListQueryLogs(ctx, limit)
+func (s *QueryService) ListHistory(ctx context.Context, limit int, user models.AuthUser) ([]models.QueryLog, error) {
+	var deptFilter *int
+	if user.Role != models.RoleAdmin {
+		deptFilter = user.DepartmentID
+	}
+	orgID := fmt.Sprintf("%d", user.OrgID)
+	return s.repo.ListQueryLogs(ctx, limit, deptFilter, orgID)
 }
 
 func (s *QueryService) SubmitFeedback(ctx context.Context, queryLogID, score int) error {
@@ -184,7 +189,7 @@ func (s *QueryService) MetricsSummary(ctx context.Context) (map[string]interface
 }
 
 func (s *QueryService) logSuccess(ctx context.Context, requestID string, req models.QueryRequest, sql string, resp models.QueryResponse, tokens, ragChunks int) (int, error) {
-	userID, orgID := defaults(req)
+	userID, orgID, deptID := authDefaults(req)
 	return s.repo.InsertQueryLog(ctx, models.QueryLog{
 		RequestID:     requestID,
 		UserID:        userID,
@@ -196,11 +201,11 @@ func (s *QueryService) logSuccess(ctx context.Context, requestID string, req mod
 		LatencyMS:     int(resp.LatencyMS),
 		LLMTokens:     tokens,
 		RAGChunksUsed: ragChunks,
-	})
+	}, deptID)
 }
 
 func (s *QueryService) logFailure(ctx context.Context, requestID string, req models.QueryRequest, sql string, err error, elapsed time.Duration, ragChunks int) {
-	userID, orgID := defaults(req)
+	userID, orgID, deptID := authDefaults(req)
 	observability.QueriesTotal.WithLabelValues("error").Inc()
 	_, _ = s.repo.InsertQueryLog(ctx, models.QueryLog{
 		RequestID:     requestID,
@@ -212,19 +217,27 @@ func (s *QueryService) logFailure(ctx context.Context, requestID string, req mod
 		LatencyMS:     int(elapsed.Milliseconds()),
 		RAGChunksUsed: ragChunks,
 		ErrorMessage:  err.Error(),
-	})
+	}, deptID)
 }
 
-func defaults(req models.QueryRequest) (string, string) {
-	userID := req.UserID
+func authDefaults(req models.QueryRequest) (userID, orgID string, deptID *int) {
+	if req.Auth != nil {
+		return fmt.Sprintf("%d", req.Auth.ID), fmt.Sprintf("%d", req.Auth.OrgID), req.Auth.DepartmentID
+	}
+	userID = req.UserID
 	if userID == "" {
 		userID = "demo-user"
 	}
-	orgID := req.OrgID
+	orgID = req.OrgID
 	if orgID == "" {
 		orgID = "demo-org"
 	}
-	return userID, orgID
+	return userID, orgID, nil
+}
+
+func defaults(req models.QueryRequest) (string, string) {
+	u, o, _ := authDefaults(req)
+	return u, o
 }
 
 func confidenceScore(chunks int) float64 {

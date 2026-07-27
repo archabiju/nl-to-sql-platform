@@ -1,3 +1,7 @@
+import { authFetch } from './auth'
+
+const API_BASE = import.meta.env.VITE_API_URL || ''
+
 export interface ChartConfig {
   type: 'line' | 'bar' | 'table'
   title: string
@@ -56,13 +60,8 @@ export interface MetricsSummary {
   avg_latency_ms: number
 }
 
-const API_BASE = import.meta.env.VITE_API_URL || ''
-
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
-    ...options,
-  })
+  const res = await authFetch(`${API_BASE}${path}`, options)
   const data = await res.json()
   if (!res.ok && res.status !== 202) {
     throw new Error(data.error || `Request failed: ${res.status}`)
@@ -123,7 +122,8 @@ export async function fetchMetrics(): Promise<MetricsSummary> {
 }
 
 export async function fetchHealth(): Promise<{ status: string; db: string }> {
-  return request('/health')
+  const res = await fetch(`${API_BASE}/health`)
+  return res.json()
 }
 
 export const STAGE_LABELS: Record<string, string> = {

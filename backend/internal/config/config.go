@@ -14,6 +14,7 @@ type Config struct {
 	OpenAIBase  string
 	OTelEndpoint string
 	ServiceName string
+	JWTSecret  string
 }
 
 func Load() Config {
@@ -61,6 +62,7 @@ func Load() Config {
 		OpenAIBase:   base,
 		OTelEndpoint: otel,
 		ServiceName:  svc,
+		JWTSecret:    os.Getenv("JWT_SECRET"),
 	}
 }
 

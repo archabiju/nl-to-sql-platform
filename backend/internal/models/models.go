@@ -8,6 +8,7 @@ type QueryRequest struct {
 	UserID   string `json:"user_id,omitempty"`
 	OrgID    string `json:"org_id,omitempty"`
 	Async    bool   `json:"async,omitempty"`
+	Auth     *AuthUser `json:"-"`
 }
 
 type ChartConfig struct {

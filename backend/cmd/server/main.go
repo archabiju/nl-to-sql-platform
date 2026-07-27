@@ -63,8 +63,9 @@ func main() {
 	agentOrch := agent.NewOrchestrator(retriever, llmClient, validator, executor, agentSessions)
 	h := handlers.New(querySvc, repo)
 	ah := handlers.NewAgentHandler(agentOrch)
+	oh := handlers.NewOrgHandler(repo, cfg)
 
-	router := api.NewRouter(cfg, h, ah, logger)
+	router := api.NewRouter(cfg, h, ah, oh, logger)
 	server := &http.Server{
 		Addr:         ":" + cfg.Port,
 		Handler:      router,

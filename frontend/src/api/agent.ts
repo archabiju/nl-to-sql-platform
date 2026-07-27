@@ -1,7 +1,5 @@
-import {
-  ChartConfig,
-  QueryResponse,
-} from '../api/client'
+import { authFetch } from './auth'
+import { ChartConfig, QueryResponse } from './client'
 
 export interface AgentStep {
   step: number
@@ -34,15 +32,12 @@ export interface AgentMessage {
   response?: AgentChatResponse
 }
 
-const API_BASE = import.meta.env.VITE_API_URL || ''
-
 export async function agentChat(
   message: string,
   sessionId?: string,
 ): Promise<AgentChatResponse> {
-  const res = await fetch(`${API_BASE}/api/v1/agent/chat`, {
+  const res = await authFetch('/api/v1/agent/chat', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ message, session_id: sessionId }),
   })
   const data = await res.json()

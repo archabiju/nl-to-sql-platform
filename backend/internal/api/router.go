@@ -15,7 +15,7 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
-func NewRouter(cfg config.Config, h *handlers.Handler, ah *handlers.AgentHandler, logger *slog.Logger) http.Handler {
+func NewRouter(cfg config.Config, h *handlers.Handler, ah *handlers.AgentHandler, oh *handlers.OrgHandler, logger *slog.Logger) http.Handler {
 	r := chi.NewRouter()
 
 	r.Use(chimw.RealIP)
@@ -24,7 +24,7 @@ func NewRouter(cfg config.Config, h *handlers.Handler, ah *handlers.AgentHandler
 	r.Use(middleware.StructuredLogger(logger))
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   []string{cfg.CORSOrigin, "http://localhost:5173", "http://localhost:3000"},
-		AllowedMethods:   []string{"GET", "POST", "OPTIONS"},
+		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-Request-ID"},
 		AllowCredentials: true,
 	}))
@@ -33,15 +33,27 @@ func NewRouter(cfg config.Config, h *handlers.Handler, ah *handlers.AgentHandler
 	r.Handle("/metrics", promhttp.Handler())
 
 	r.Route("/api/v1", func(r chi.Router) {
-		r.Post("/query", h.Query)
-		r.Get("/query/jobs/{jobID}", h.QueryJob)
-		r.Get("/history", h.History)
-		r.Post("/feedback", h.Feedback)
-		r.Get("/metrics/summary", h.Metrics)
+		r.Post("/auth/login", oh.Login)
 
-		r.Route("/agent", func(r chi.Router) {
-			r.Post("/chat", ah.Chat)
-			r.Get("/sessions/{sessionID}", ah.Session)
+		r.Group(func(r chi.Router) {
+			r.Use(middleware.RequireAuth(cfg))
+
+			r.Get("/auth/me", oh.Me)
+			r.Get("/departments", oh.ListDepartments)
+			r.Get("/users", oh.ListUsers)
+			r.With(middleware.RequirePermission("add")).Post("/users", oh.CreateUser)
+			r.With(middleware.RequirePermission("delete")).Delete("/users/{userID}", oh.DeleteUser)
+
+			r.With(middleware.RequirePermission("query")).Post("/query", h.Query)
+			r.With(middleware.RequirePermission("query")).Get("/query/jobs/{jobID}", h.QueryJob)
+			r.With(middleware.RequirePermission("view")).Get("/history", h.History)
+			r.With(middleware.RequirePermission("query")).Post("/feedback", h.Feedback)
+			r.With(middleware.RequirePermission("view")).Get("/metrics/summary", h.Metrics)
+
+			r.Route("/agent", func(r chi.Router) {
+				r.With(middleware.RequirePermission("query")).Post("/chat", ah.Chat)
+				r.With(middleware.RequirePermission("view")).Get("/sessions/{sessionID}", ah.Session)
+			})
 		})
 	})
 

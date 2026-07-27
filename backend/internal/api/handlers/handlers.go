@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"nl-to-sql-platform/backend/internal/api/middleware"
 	"nl-to-sql-platform/backend/internal/models"
 	"nl-to-sql-platform/backend/internal/repository"
 	"nl-to-sql-platform/backend/internal/service"
@@ -50,13 +51,15 @@ func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Query(w http.ResponseWriter, r *http.Request) {
+	user, _ := middleware.UserFromContext(r.Context())
+
 	var req models.QueryRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
+	req.Auth = &user
 
-	// Default: async background processing
 	if req.Async || !req.Explain {
 		jobID, err := h.svc.StartQuery(r.Context(), req)
 		if err != nil {
@@ -99,13 +102,18 @@ func (h *Handler) QueryJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) History(w http.ResponseWriter, r *http.Request) {
+	user, ok := middleware.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
 	limit := 50
 	if v := r.URL.Query().Get("limit"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
 			limit = n
 		}
 	}
-	logs, err := h.svc.ListHistory(r.Context(), limit)
+	logs, err := h.svc.ListHistory(r.Context(), limit, user)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

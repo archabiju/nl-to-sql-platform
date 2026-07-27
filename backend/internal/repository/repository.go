@@ -42,15 +42,15 @@ func (r *Repository) ListSchemaChunks(ctx context.Context) ([]models.SchemaChunk
 	return chunks, rows.Err()
 }
 
-func (r *Repository) InsertQueryLog(ctx context.Context, log models.QueryLog) (int, error) {
+func (r *Repository) InsertQueryLog(ctx context.Context, log models.QueryLog, departmentID *int) (int, error) {
 	var id int
 	err := r.pool.QueryRow(ctx, `
 		INSERT INTO query_logs
-			(request_id, user_id, org_id, question, generated_sql, status,
+			(request_id, user_id, org_id, department_id, question, generated_sql, status,
 			 row_count, latency_ms, llm_tokens, rag_chunks_used, error_message)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
 		RETURNING id`,
-		log.RequestID, log.UserID, log.OrgID, log.Question, log.GeneratedSQL,
+		log.RequestID, log.UserID, log.OrgID, departmentID, log.Question, log.GeneratedSQL,
 		log.Status, log.RowCount, log.LatencyMS, log.LLMTokens, log.RAGChunksUsed, nullIfEmpty(log.ErrorMessage),
 	).Scan(&id)
 	if err != nil {
@@ -78,15 +78,24 @@ func (r *Repository) updateDailyMetrics(ctx context.Context, status string, late
 	return err
 }
 
-func (r *Repository) ListQueryLogs(ctx context.Context, limit int) ([]models.QueryLog, error) {
+func (r *Repository) ListQueryLogs(ctx context.Context, limit int, departmentID *int, orgID string) ([]models.QueryLog, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	rows, err := r.pool.Query(ctx, `
+	query := `
 		SELECT id, request_id, user_id, org_id, question, COALESCE(generated_sql,''),
 		       status, row_count, latency_ms, llm_tokens, rag_chunks_used,
 		       COALESCE(error_message,''), feedback, created_at
-		FROM query_logs ORDER BY created_at DESC LIMIT $1`, limit)
+		FROM query_logs WHERE org_id = $1`
+	args := []interface{}{orgID}
+	if departmentID != nil {
+		query += ` AND department_id = $2`
+		args = append(args, *departmentID)
+	}
+	query += fmt.Sprintf(` ORDER BY created_at DESC LIMIT $%d`, len(args)+1)
+	args = append(args, limit)
+
+	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
